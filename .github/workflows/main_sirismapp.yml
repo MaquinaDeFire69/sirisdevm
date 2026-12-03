@@ -1,60 +1,80 @@
-# Docs for the Azure Web Apps Deploy action: https://github.com/Azure/webapps-deploy
-# More GitHub Actions for Azure: https://github.com/Azure/actions
-
-name: Build and deploy PHP app to Azure Web App - sirismapp
+name: Build and deploy Laravel to Azure App Service - sirismapp
 
 on:
   push:
     branches:
-      - 'main'
+      - main
   workflow_dispatch:
+
+concurrency:
+  group: azure-sirismapp-production
+  cancel-in-progress: false
 
 jobs:
   build:
     runs-on: ubuntu-latest
     permissions:
-      contents: read #This is required for actions/checkout
+      contents: read
 
     steps:
-      - uses: actions/checkout@v4
+      - name: Check out source
+        uses: actions/checkout@v4
 
-      - name: Setup PHP
+      - name: Set up PHP
         uses: shivammathur/setup-php@v2
         with:
           php-version: '8.3'
+          extensions: pgsql, pdo_pgsql
+          coverage: none
 
-      - name: Check if composer.json exists
-        id: check_files
-        uses: andstor/file-existence-action@v1
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
         with:
-          files: 'composer.json'
+          node-version: '22'
+          cache: npm
 
-      - name: Run composer install if composer.json exists
-        if: steps.check_files.outputs.files_exists == 'true'
-        run: composer validate --no-check-publish && composer install --prefer-dist --no-progress
+      - name: Validate Composer configuration
+        run: composer validate --no-check-publish
 
+      - name: Install production PHP dependencies
+        run: composer install --no-dev --prefer-dist --no-interaction --no-progress --optimize-autoloader
 
-      - name: Upload artifact for deployment job
+      - name: Install JavaScript dependencies
+        run: npm ci
+
+      - name: Build frontend assets
+        run: npm run build
+
+      - name: Upload deployable application
         uses: actions/upload-artifact@v4
         with:
-          name: php-app
-          path: .
+          name: sirismapp
+          path: |
+            .
+            !.git/**
+            !node_modules/**
+            !tests/**
+          if-no-files-found: error
+          include-hidden-files: true
+          retention-days: 1
 
   deploy:
     runs-on: ubuntu-latest
     needs: build
-    
+    permissions:
+      contents: read
+
     steps:
-      - name: Download artifact from build job
+      - name: Download deployable application
         uses: actions/download-artifact@v4
         with:
-          name: php-app
-      
-      - name: 'Deploy to Azure Web App'
+          name: sirismapp
+          path: ./package
+
+      - name: Deploy to Azure App Service
         uses: azure/webapps-deploy@v3
-        id: deploy-to-webapp
         with:
-          app-name: 'sirismapp'
-          slot-name: 'Production'
-          package: .
+          app-name: sirismapp
+          slot-name: Production
+          package: ./package
           publish-profile: ${{ secrets.AZUREAPPSERVICE_PUBLISHPROFILE_1332A4679D074A24949ED4E8D2E50586 }}
